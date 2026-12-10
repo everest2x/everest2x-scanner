@@ -407,4 +407,8 @@ A működés logikai folyamata:
 15. A scanner leállítja a kamerát és bezárja az ablakot.
 A legfontosabb elv: a scanner kizárólag a QR-kód felismeréséért és a tartalom egységesítéséért felel. Az ellenőrzőpontokhoz, versenyzőkhöz, GPS-adatokhoz és szerveroldali műveletekhez kapcsolódó döntéseket az Everest2X főalkalmazás végzi.
 
+Mikor működik az NFC olvasás?
+Csak Androidos böngészők: Működik például Chrome for Android, Samsung Internet és Edge/Opera Android böngészőkben.   
+iOS és asztali gépek nem támogatják: iPhone/iPad eszközökön (Safari és egyéb iOS böngészők) valamint asztali Chrome/Edge/Firefox alatt nem elérhető.
+
 Dokumentációs megjegyzés: Ez a leírás a scanner forráskódjának és a bevezetett URL-feldolgozási módosításnak az alapján készült. A főalkalmazás belső függvényeinek és a szerveroldali feldolgozásnak a részleteit nem tekinti a scanner saját működésének.

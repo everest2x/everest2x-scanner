@@ -344,10 +344,14 @@
           }
         );
 
-        setMsg("📷 Irányítsd a kamerát a QR kódra, vagy válts NFC-beolvasásra.", "warn");
+        setMsg(nfcSupported
+          ? "📷 Irányítsd a kamerát a QR kódra, vagy válts NFC-beolvasásra."
+          : "📷 Irányítsd a kamerát a QR kódra", "warn");
         clearScanHintTimer();
         scanHintTimer = setTimeout(() => {
-          if (isRunning) setMsg("⏳ Még nincs beolvasás. Irányítsd a kamerát a QR kódra, vagy válts NFC-re.", "warn");
+          if (isRunning) setMsg(nfcSupported
+            ? "⏳ Még nincs beolvasás. Irányítsd a kamerát a QR kódra, vagy válts NFC-re."
+            : "⏳ Még nincs beolvasás. Irányítsd a kamerát a QR kódra.", "warn");
         }, 30000);
       } catch (err) {
         isRunning = false;

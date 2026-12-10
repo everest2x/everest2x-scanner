@@ -91,15 +91,9 @@
 
     #nfcPrompt svg {
       display: block;
-      width: 76px;
-      height: 76px;
+      width: 112px;
+      height: 66px;
       margin: 0 auto;
-    }
-
-    #nfcPrompt .nfc-caption {
-      font-size: 13px;
-      font-weight: bold;
-      margin-top: 2px;
     }
 
     .ok {
@@ -136,13 +130,14 @@
 
     <div id="msg" class="warn">Scanner előkészítése...</div>
     <div id="nfcPrompt" class="hidden" aria-live="polite">
-      <svg viewBox="0 0 100 100" role="img" aria-label="NFC piktogram" xmlns="http://www.w3.org/2000/svg">
-        <rect x="34" y="8" width="32" height="84" rx="7" fill="none" stroke="#111" stroke-width="5"/>
-        <line x1="44" y1="17" x2="56" y2="17" stroke="#111" stroke-width="3" stroke-linecap="round"/>
-        <circle cx="50" cy="82" r="2.5" fill="#111"/>
-        <path d="M43 37 Q55 50 43 63 M35 30 Q53 50 35 70 M57 37 Q45 50 57 63 M65 30 Q47 50 65 70" fill="none" stroke="#111" stroke-width="4" stroke-linecap="round"/>
+      <svg viewBox="0 0 180 100" role="img" aria-label="NFC jelölés" xmlns="http://www.w3.org/2000/svg">
+        <g fill="none" stroke="#111" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 28 Q-2 50 18 72"/>
+          <path d="M34 16 Q8 50 34 84"/>
+          <path d="M50 7 Q18 50 50 93"/>
+        </g>
+        <text x="65" y="68" fill="#111" font-family="Arial, sans-serif" font-size="54" font-weight="800" letter-spacing="-3">NFC</text>
       </svg>
-      <div class="nfc-caption">Tartsd a telefon NFC-olvasóját a címkéhez!</div>
     </div>
 
     <div id="modeHint" class="small">
@@ -199,7 +194,7 @@
       const m = document.getElementById("msg");
       const nfcPrompt = document.getElementById("nfcPrompt");
       if (!m) return;
-      const isNfcWaiting = !!text && String(text).startsWith("📳 Érintsd a telefonhoz az NFC-címkét");
+      const isNfcWaiting = !!text && String(text).startsWith("Tartsd a telefon NFC-olvasóját a címkéhez");
       if (nfcPrompt) nfcPrompt.classList.toggle("hidden", !isNfcWaiting);
       if (!text) {
         m.className = "hidden";
@@ -415,7 +410,7 @@
         refreshCloseButtonLabel();
         nfcBtn.disabled = true;
         nfcBtn.style.opacity = "0.6";
-        setMsg("📳 Érintsd a telefonhoz az NFC-címkét...", "warn");
+        setMsg("Tartsd a telefon NFC-olvasóját a címkéhez!", "warn");
 
         nfcAbortController = new AbortController();
         const reader = new NDEFReader();

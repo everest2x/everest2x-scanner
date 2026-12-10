@@ -265,13 +265,36 @@
             document.getElementById("stopBtn")?.classList.add("hidden");
             document.getElementById("startBtn")?.classList.add("hidden");
 
-            // A # utáni rész a speciális ellenőrzőpont-azonosító.
-            // Ha nincs #, a beolvasott QR teljes tartalma változatlan marad.
-            const rawQrText = String(decodedText || "").trim();
-            const hashIndex = rawQrText.indexOf("#");
-            const processedQrText = hashIndex !== -1
-              ? rawQrText.substring(hashIndex + 1).trim()
-              : rawQrText;
+
+// QR-kód tartalmának feldolgozása
+const rawQrText = String(decodedText || "").trim();
+const hashIndex = rawQrText.indexOf("#");
+
+let processedQrText;
+
+if (hashIndex !== -1) {
+  // 1. Ha van #, kizárólag az utána következő rész kell.
+  processedQrText = rawQrText.substring(hashIndex + 1).trim();
+
+} else if (/^https?:\/\//i.test(rawQrText)) {
+  // 2. HTTP/HTTPS URL esetén az utolsó útvonalelem kell.
+  try {
+    const parsedUrl = new URL(rawQrText);
+    const pathParts = parsedUrl.pathname.split("/").filter(Boolean);
+
+    processedQrText = pathParts.length > 0
+      ? pathParts[pathParts.length - 1]
+      : parsedUrl.hostname;
+
+  } catch (e) {
+    processedQrText = rawQrText;
+  }
+
+} else {
+  // 3. Minden más esetben az eredeti szöveg marad.
+  processedQrText = rawQrText;
+}
+
 
             if (isEventIdMode) {
               postCloseSignalOnce({

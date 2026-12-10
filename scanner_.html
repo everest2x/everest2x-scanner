@@ -39,7 +39,7 @@
     .btn {
       width: 100%;
       border: none;
-      border-radius: 10px;
+      border-radius: 12px;
       padding: 14px;
       font-weight: bold;
       color: white;
@@ -54,6 +54,7 @@
 
     .btn-stop {
       background: #d93025;
+      font-size: 20px;
     }
 
     #msg {
@@ -65,7 +66,7 @@
     }
 
     .warn {
-      background: #cafc02;
+      background: #fdfd4f;
       color: #111;
     }
 
@@ -265,15 +266,46 @@
             document.getElementById("stopBtn")?.classList.add("hidden");
             document.getElementById("startBtn")?.classList.add("hidden");
 
+
+// QR-kód tartalmának feldolgozása
+const rawQrText = String(decodedText || "").trim();
+const hashIndex = rawQrText.indexOf("#");
+
+let processedQrText;
+
+if (hashIndex !== -1) {
+  // 1. Ha van #, kizárólag az utána következő rész kell.
+  processedQrText = rawQrText.substring(hashIndex + 1).trim();
+
+} else if (/^https?:\/\//i.test(rawQrText)) {
+  // 2. HTTP/HTTPS URL esetén az utolsó útvonalelem kell.
+  try {
+    const parsedUrl = new URL(rawQrText);
+    const pathParts = parsedUrl.pathname.split("/").filter(Boolean);
+
+    processedQrText = pathParts.length > 0
+      ? pathParts[pathParts.length - 1]
+      : parsedUrl.hostname;
+
+  } catch (e) {
+    processedQrText = rawQrText;
+  }
+
+} else {
+  // 3. Minden más esetben az eredeti szöveg marad.
+  processedQrText = rawQrText;
+}
+
+
             if (isEventIdMode) {
               postCloseSignalOnce({
                 type: "SCAN_SUCCESS",
-                decodedText: String(decodedText || "").trim()
+                decodedText: processedQrText
               });
             } else {
               postCloseSignalOnce({
                 type: "SCAN_SUCCESS",
-                qrText: decodedText
+                qrText: processedQrText
               });
             }
 

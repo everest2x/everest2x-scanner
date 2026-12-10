@@ -318,6 +318,14 @@
     async function startScanner() {
       if (!checkOpenedFromApp() || isRunning || scanCompleted) return;
 
+      // QR-módba visszatéréskor az NFC-váltógomb ismét legyen elérhető.
+      if (nfcSupported) {
+        nfcBtn.classList.remove("hidden");
+        nfcBtn.disabled = false;
+        nfcBtn.style.opacity = "1";
+      }
+      switchToQrBtn.classList.add("hidden");
+
       document.getElementById("startBtn")?.classList.add("hidden");
       stopBtn.classList.remove("hidden");
       refreshCloseButtonLabel();

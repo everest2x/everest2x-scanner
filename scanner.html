@@ -91,8 +91,8 @@
 
     #nfcPrompt img {
       display: block;
-      width: auto;
-      height: 210px;
+      width: 112px;
+      height: 66px;
       object-fit: contain;
       margin: 0 auto;
     }
@@ -402,6 +402,8 @@
       try {
         isNfcRunning = true;
         refreshCloseButtonLabel();
+        // NFC-olvasás közben a váltógomb eltűnik, mert már nincs rá szükség.
+        nfcBtn.classList.add("hidden");
         nfcBtn.disabled = true;
         nfcBtn.style.opacity = "0.6";
         setMsg("Tartsd a telefon NFC-olvasóját a címkéhez!", "warn");
@@ -439,6 +441,7 @@
         }
         nfcBtn.disabled = false;
         nfcBtn.style.opacity = "1";
+        if (nfcSupported && !scanCompleted) nfcBtn.classList.remove("hidden");
         refreshCloseButtonLabel();
         const code = err && err.name ? err.name : "";
         const message = err && err.message ? err.message : String(err);

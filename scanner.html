@@ -57,6 +57,11 @@
       font-size: 20px;
     }
 
+    .btn-nfc {
+      background: #18864b;
+      font-size: 17px;
+    }
+
     #msg {
       margin-top: 10px;
       padding: 12px;
@@ -98,7 +103,8 @@
 
     <div id="reader"></div>
 
-    <button id="startBtn" class="btn btn-start">Kamera indítása</button>
+    <button id="startBtn" class="btn btn-start hidden">Kamera indítása</button>
+    <button id="nfcBtn" class="btn btn-nfc hidden" type="button">📳 NFC-kód beolvasása</button>
     <button id="stopBtn" class="btn btn-stop hidden">Scannelés megszakítása</button>
 
     <div id="msg" class="warn">Scanner előkészítése...</div>
@@ -125,9 +131,20 @@
 
     let qrScanner = null;
     let isRunning = false;
+    let isNfcRunning = false;
+    let nfcAbortController = null;
     let closeSignalSent = false;
     let autoStartTried = false;
     let scanHintTimer = null;
+    let scanCompleted = false;
+
+    const nfcBtn = document.getElementById("nfcBtn");
+    const stopBtn = document.getElementById("stopBtn");
+
+    // A Web NFC gomb csak olyan böngészőben jelenik meg,
+    // amelyik rendelkezik NDEFReader API-val.
+    const nfcSupported = ("NDEFReader" in window);
+    if (nfcSupported) nfcBtn.classList.remove("hidden");
 
     function postToOpener(payload) {
       try {
@@ -145,22 +162,20 @@
     function setMsg(text, cls) {
       const m = document.getElementById("msg");
       if (!m) return;
-
       if (!text) {
         m.className = "hidden";
         m.innerText = "";
         return;
       }
-
       m.className = cls || "warn";
       m.innerText = text;
     }
 
     function refreshCloseButtonLabel() {
-      const stopBtn = document.getElementById("stopBtn");
       if (!stopBtn) return;
-
-      stopBtn.innerText = isRunning ? "Scannelés megszakítása" : "Bezárás";
+      stopBtn.innerText = (isRunning || isNfcRunning)
+        ? "Scannelés megszakítása"
+        : "Bezárás";
     }
 
     function clearScanHintTimer() {
@@ -172,28 +187,17 @@
 
     function checkOpenedFromApp() {
       const hasOpener = !!(window.opener && !window.opener.closed);
-
       if (!hasOpener) {
         setMsg(
           "ℹ️ Ez a scanner önállóan lett megnyitva.\nAz Everest2X alkalmazásból indítsd a beolvasást.",
           "err"
         );
-
         const startBtn = document.getElementById("startBtn");
-        const stopBtn = document.getElementById("stopBtn");
-
-        if (startBtn) {
-          startBtn.disabled = true;
-          startBtn.style.opacity = "0.6";
-          startBtn.style.cursor = "not-allowed";
-          startBtn.innerText = "Kamera indítása (csak az alkalmazásból)";
-        }
-
+        if (startBtn) startBtn.disabled = true;
         if (stopBtn) stopBtn.classList.add("hidden");
-
+        if (nfcBtn) nfcBtn.classList.add("hidden");
         return false;
       }
-
       return true;
     }
 
@@ -204,44 +208,101 @@
       return true;
     }
 
-    async function startScanner() {
-      if (!checkOpenedFromApp()) return;
-      if (isRunning) return;
+    // QR és NFC esetén közös kódfeldolgozás.
+    // Ha van # karakter, kizárólag az utána következő rész kerül továbbításra.
+    function processScannedCode(rawValue) {
+      const rawText = String(rawValue || "").trim();
+      const hashIndex = rawText.indexOf("#");
 
-      const startBtnEl = document.getElementById("startBtn");
-      const stopBtnEl = document.getElementById("stopBtn");
-
-      if (startBtnEl) {
-        startBtnEl.innerText = "Kamera indítása";
+      if (hashIndex !== -1) {
+        return rawText.substring(hashIndex + 1).trim();
       }
 
-      if (startBtnEl) startBtnEl.classList.add("hidden");
-      if (stopBtnEl) stopBtnEl.classList.remove("hidden");
+      if (/^https?:\/\//i.test(rawText)) {
+        try {
+          const parsedUrl = new URL(rawText);
+          const pathParts = parsedUrl.pathname.split("/").filter(Boolean);
+          return pathParts.length > 0 ? pathParts[pathParts.length - 1] : parsedUrl.hostname;
+        } catch (e) {
+          return rawText;
+        }
+      }
 
+      return rawText;
+    }
+
+    async function finishSuccessfulScan(rawValue, source) {
+      if (scanCompleted) return;
+      scanCompleted = true;
+      isRunning = false;
+      isNfcRunning = false;
+      clearScanHintTimer();
+      refreshCloseButtonLabel();
+      nfcBtn.classList.add("hidden");
+      stopBtn.classList.add("hidden");
+      document.getElementById("startBtn")?.classList.add("hidden");
+
+      const processedCode = processScannedCode(rawValue);
+      setMsg(
+        source === "nfc"
+          ? (isEventIdMode ? "✅ ID NFC beolvasva, továbbítás az admin alkalmazásnak..." : "✅ NFC-kód beolvasva, küldés a főoldalra...")
+          : (isEventIdMode ? "✅ ID QR beolvasva, továbbítás az admin alkalmazásnak..." : "✅ QR beolvasva, küldés a főoldalra..."),
+        "ok"
+      );
+
+      if (nfcAbortController) {
+        try { nfcAbortController.abort(); } catch (e) {}
+        nfcAbortController = null;
+      }
+
+      if (isEventIdMode) {
+        postCloseSignalOnce({ type: "SCAN_SUCCESS", decodedText: processedCode });
+      } else {
+        postCloseSignalOnce({ type: "SCAN_SUCCESS", qrText: processedCode });
+      }
+
+      setTimeout(async () => {
+        try {
+          if (qrScanner) await qrScanner.stop();
+        } catch (e) {}
+        try {
+          if (qrScanner) qrScanner.clear();
+        } catch (e) {}
+        qrScanner = null;
+        try { window.close(); } catch (e) {}
+      }, 100);
+    }
+
+    async function stopCameraOnly() {
+      isRunning = false;
+      clearScanHintTimer();
+      if (qrScanner) {
+        try { await qrScanner.stop(); } catch (e) {}
+        try { qrScanner.clear(); } catch (e) {}
+        qrScanner = null;
+      }
+    }
+
+    async function startScanner() {
+      if (!checkOpenedFromApp() || isRunning || scanCompleted) return;
+
+      document.getElementById("startBtn")?.classList.add("hidden");
+      stopBtn.classList.remove("hidden");
+      refreshCloseButtonLabel();
       setMsg("📷 Kamera megnyitása...", "warn");
 
       try {
         if (qrScanner) {
-          try {
-            await qrScanner.stop();
-          } catch (e) {}
-          try {
-            qrScanner.clear();
-          } catch (e) {}
+          try { await qrScanner.stop(); } catch (e) {}
+          try { qrScanner.clear(); } catch (e) {}
           qrScanner = null;
         }
 
         const cameras = await Html5Qrcode.getCameras();
-        if (!cameras || cameras.length === 0) {
-          throw new Error("Nincs elérhető kamera.");
-        }
+        if (!cameras || cameras.length === 0) throw new Error("Nincs elérhető kamera.");
 
-        let cam =
-          cameras.find(c => /back|rear|environment/i.test(c.label || "")) ||
-          cameras[cameras.length - 1];
-
+        const cam = cameras.find(c => /back|rear|environment/i.test(c.label || "")) || cameras[cameras.length - 1];
         setMsg("📷 Kamera indítása...", "warn");
-
         qrScanner = new Html5Qrcode("reader");
         isRunning = true;
         refreshCloseButtonLabel();
@@ -249,159 +310,147 @@
         await qrScanner.start(
           { deviceId: { exact: cam.id } },
           { fps: 10, qrbox: 250 },
-          async (decodedText) => {
-            if (!isRunning) return;
-
-            isRunning = false;
-            clearScanHintTimer();
-            refreshCloseButtonLabel();
-    
-            setMsg(
-              isEventIdMode
-                ? "✅ ID QR beolvasva, továbbítás az admin alkalmazásnak..."
-                : "✅ QR beolvasva, küldés a főoldalra...",
-              "ok"
-            );
-
-            document.getElementById("stopBtn")?.classList.add("hidden");
-            document.getElementById("startBtn")?.classList.add("hidden");
-
-
-// QR-kód tartalmának feldolgozása
-const rawQrText = String(decodedText || "").trim();
-const hashIndex = rawQrText.indexOf("#");
-
-let processedQrText;
-
-if (hashIndex !== -1) {
-  // 1. Ha van #, kizárólag az utána következő rész kell.
-  processedQrText = rawQrText.substring(hashIndex + 1).trim();
-
-} else if (/^https?:\/\//i.test(rawQrText)) {
-  // 2. HTTP/HTTPS URL esetén az utolsó útvonalelem kell.
-  try {
-    const parsedUrl = new URL(rawQrText);
-    const pathParts = parsedUrl.pathname.split("/").filter(Boolean);
-
-    processedQrText = pathParts.length > 0
-      ? pathParts[pathParts.length - 1]
-      : parsedUrl.hostname;
-
-  } catch (e) {
-    processedQrText = rawQrText;
-  }
-
-} else {
-  // 3. Minden más esetben az eredeti szöveg marad.
-  processedQrText = rawQrText;
-}
-
-
-            if (isEventIdMode) {
-              postCloseSignalOnce({
-                type: "SCAN_SUCCESS",
-                decodedText: processedQrText
-              });
-            } else {
-              postCloseSignalOnce({
-                type: "SCAN_SUCCESS",
-                qrText: processedQrText
-              });
-            }
-
-            setTimeout(async () => {
-              try {
-                if (qrScanner) await qrScanner.stop();
-              } catch (e) {}
-              try {
-                if (qrScanner) qrScanner.clear();
-              } catch (e) {}
-              qrScanner = null;
-
-              try {
-                window.close();
-              } catch (e) {}
-            }, 50);
+          async decodedText => {
+            if (!isRunning || scanCompleted) return;
+            await finishSuccessfulScan(decodedText, "qr");
           }
         );
 
-        setMsg("📷 Irányítsd a kamerát a QR kódra...", "warn");
-
+        setMsg("📷 Irányítsd a kamerát a QR kódra, vagy válts NFC-beolvasásra.", "warn");
         clearScanHintTimer();
         scanHintTimer = setTimeout(() => {
-          if (isRunning) {
-            setMsg(
-              "⏳ Még nincs beolvasás.\nIrányítsd a kamerát a QR kódra, vagy nyomj megszakítást és próbáld újra.",
-              "warn"
-            );
-          }
+          if (isRunning) setMsg("⏳ Még nincs beolvasás. Irányítsd a kamerát a QR kódra, vagy válts NFC-re.", "warn");
         }, 30000);
       } catch (err) {
         isRunning = false;
         clearScanHintTimer();
         refreshCloseButtonLabel();
-
         const code = err && err.name ? err.name : "";
-        const text = err && err.message ? err.message : String(err);
-
+        const message = err && err.message ? err.message : String(err);
         let hint = "";
-        if (code === "NotAllowedError") hint = " (Kamera engedély tiltva.)";
+        if (code === "NotAllowedError") hint = " (Kameraengedély megtagadva.)";
         else if (code === "NotReadableError") hint = " (A kamera foglalt.)";
         else if (code === "OverconstrainedError") hint = " (Nem elérhető kamera mód.)";
+        setMsg(`❌ Kamera hiba${hint}\n${code ? code + ": " : ""}${message}`, "err");
+        stopBtn.classList.remove("hidden");
+      }
+    }
 
-        setMsg(
-          `❌ Kamera hiba${hint}\n${code ? code + ": " : ""}${text}`,
-          "err"
-        );
+    function decodeNdefRecord(record) {
+      if (!record || !record.data) return "";
+      const bytes = new Uint8Array(record.data.buffer, record.data.byteOffset, record.data.byteLength);
 
-        const startBtnRetry = document.getElementById("startBtn");
-        const stopBtnRetry = document.getElementById("stopBtn");
+      // Szöveges NDEF rekord: a státuszbájt után a nyelvi kód következik.
+      if (record.recordType === "text") {
+        const languageLength = bytes.length ? (bytes[0] & 0x3f) : 0;
+        const encoding = record.encoding || "utf-8";
+        return new TextDecoder(encoding).decode(bytes.slice(1 + languageLength)).trim();
+      }
 
-        if (startBtnRetry) {
-          startBtnRetry.classList.remove("hidden");
-          startBtnRetry.disabled = false;
-          startBtnRetry.style.opacity = "1";
-          startBtnRetry.style.cursor = "pointer";
-          startBtnRetry.innerText = "Újrapróbálás";
+      // URI típusú NDEF rekord támogatása is, a szabványos URI-prefixekkel.
+      if (record.recordType === "url" || record.recordType === "absolute-url") {
+        const prefixes = [
+          "", "http://www.", "https://www.", "http://", "https://",
+          "tel:", "mailto:", "ftp://anonymous:anonymous@", "ftp://ftp.",
+          "ftps://", "sftp://", "smb://", "nfs://", "ftp://", "dav://",
+          "news:", "telnet://", "imap:", "rtsp://", "urn:", "pop:",
+          "sip:", "sips:", "tftp:", "btspp://", "btl2cap://", "btgoep://",
+          "tcpobex://", "irdaobex://", "file://", "urn:epc:id:",
+          "urn:epc:tag:", "urn:epc:pat:", "urn:epc:raw:", "urn:epc:",
+          "urn:nfc:"
+        ];
+        if (record.recordType === "absolute-url") return new TextDecoder().decode(bytes).trim();
+        const prefix = prefixes[bytes[0]];
+        return (prefix === undefined ? "" : prefix) + new TextDecoder().decode(bytes.slice(1)).trim();
+      }
+
+      return "";
+    }
+
+    async function startNfcScan() {
+      if (!nfcSupported || isNfcRunning || scanCompleted) return;
+      if (!checkOpenedFromApp()) return;
+
+      try {
+        isNfcRunning = true;
+        refreshCloseButtonLabel();
+        nfcBtn.disabled = true;
+        nfcBtn.style.opacity = "0.6";
+        setMsg("📳 Érintsd a telefonhoz az NFC-címkét...", "warn");
+
+        nfcAbortController = new AbortController();
+        const reader = new NDEFReader();
+        reader.onreading = event => {
+          if (!isNfcRunning || scanCompleted) return;
+          const records = event.message && event.message.records ? event.message.records : [];
+          let value = "";
+          for (const record of records) {
+            value = decodeNdefRecord(record);
+            if (value) break;
+          }
+          if (!value) {
+            setMsg("⚠️ Az NFC-címke nem tartalmaz olvasható szöveges vagy webcímes adatot.", "err");
+            return;
+          }
+          finishSuccessfulScan(value, "nfc");
+        };
+        reader.onreadingerror = () => {
+          setMsg("❌ Az NFC-címke nem olvasható. Próbáld újra, vagy használj QR-kódot.", "err");
+        };
+
+        // A scan() hívás közvetlenül a gombnyomásból indul, mert a böngésző
+        // felhasználói aktiválást követel meg az NFC-engedélyezéshez.
+        const scanPromise = reader.scan({ signal: nfcAbortController.signal });
+        await stopCameraOnly();
+        await scanPromise;
+      } catch (err) {
+        isNfcRunning = false;
+        if (nfcAbortController) {
+          try { nfcAbortController.abort(); } catch (e) {}
+          nfcAbortController = null;
         }
-
-        if (stopBtnRetry) {
-          stopBtnRetry.classList.add("hidden");
+        nfcBtn.disabled = false;
+        nfcBtn.style.opacity = "1";
+        refreshCloseButtonLabel();
+        const code = err && err.name ? err.name : "";
+        const message = err && err.message ? err.message : String(err);
+        setMsg(`❌ NFC hiba${code ? " (" + code + ")" : ""}\n${message}\nEllenőrizd az NFC bekapcsolását és a böngésző engedélyeit.`, "err");
+        // NFC-indítási hiba esetén automatikusan visszatérünk a QR-olvasáshoz.
+        if (!scanCompleted) {
+          setTimeout(() => {
+            if (!scanCompleted && !isRunning && !isNfcRunning) startScanner();
+          }, 1200);
         }
       }
     }
 
     async function stopScanner() {
+      const wasScanning = isRunning || isNfcRunning;
       isRunning = false;
+      isNfcRunning = false;
       clearScanHintTimer();
       refreshCloseButtonLabel();
 
-      try {
-        if (qrScanner) {
-          try {
-            await qrScanner.stop();
-          } catch (e) {}
-          try {
-            qrScanner.clear();
-          } catch (e) {}
-          qrScanner = null;
-        }
-      } catch (e) {}
+      if (nfcAbortController) {
+        try { nfcAbortController.abort(); } catch (e) {}
+        nfcAbortController = null;
+      }
+      nfcBtn.disabled = false;
+      nfcBtn.style.opacity = "1";
+      await stopCameraOnly();
 
-      postCloseSignalOnce({ type: "SCAN_CANCELLED" });
-
+      if (wasScanning) postCloseSignalOnce({ type: "SCAN_CANCELLED" });
       setTimeout(() => window.close(), 150);
     }
 
-    document.getElementById("startBtn").addEventListener("click", startScanner);
-    document.getElementById("stopBtn").addEventListener("click", stopScanner);
+    nfcBtn.addEventListener("click", startNfcScan);
+    stopBtn.addEventListener("click", stopScanner);
 
     window.addEventListener("beforeunload", () => {
-      postCloseSignalOnce({ type: "SCAN_CANCELLED" });
+      if (!scanCompleted) postCloseSignalOnce({ type: "SCAN_CANCELLED" });
     });
 
     const openedFromApp = checkOpenedFromApp();
-
     if (openedFromApp) {
       setTimeout(() => {
         if (!autoStartTried && !isRunning) {

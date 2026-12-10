@@ -128,6 +128,7 @@
     <button id="startBtn" class="btn btn-start hidden">Kamera indítása</button>
     <button id="nfcBtn" class="btn btn-nfc hidden" type="button">NFC beolvasása</button>
     <button id="stopBtn" class="btn btn-stop hidden">Scannelés megszakítása</button>
+    <button id="switchToQrBtn" class="btn btn-nfc hidden" type="button">Visszaváltás QR-beolvasásra</button>
 
     <div id="msg" class="warn">Scanner előkészítése...</div>
     <div id="nfcPrompt" class="hidden" aria-live="polite">
@@ -162,9 +163,11 @@
     let autoStartTried = false;
     let scanHintTimer = null;
     let scanCompleted = false;
+    let switchingToQr = false;
 
     const nfcBtn = document.getElementById("nfcBtn");
     const stopBtn = document.getElementById("stopBtn");
+    const switchToQrBtn = document.getElementById("switchToQrBtn");
 
     // A Web NFC gomb csak olyan böngészőben jelenik meg,
     // amelyik rendelkezik NDEFReader API-val.
@@ -267,6 +270,7 @@
       clearScanHintTimer();
       refreshCloseButtonLabel();
       nfcBtn.classList.add("hidden");
+      switchToQrBtn.classList.add("hidden");
       stopBtn.classList.add("hidden");
       document.getElementById("startBtn")?.classList.add("hidden");
 
@@ -411,6 +415,7 @@
         nfcBtn.disabled = true;
         nfcBtn.style.opacity = "0.6";
         setMsg("Tartsd a telefon NFC-olvasóját a címkéhez!", "warn");
+        switchToQrBtn.classList.remove("hidden");
 
         nfcAbortController = new AbortController();
         const reader = new NDEFReader();
@@ -439,6 +444,12 @@
         await scanPromise;
       } catch (err) {
         isNfcRunning = false;
+        switchToQrBtn.classList.add("hidden");
+        if (switchingToQr && err && err.name === "AbortError") {
+          switchingToQr = false;
+          return;
+        }
+        switchingToQr = false;
         if (nfcAbortController) {
           try { nfcAbortController.abort(); } catch (e) {}
           nfcAbortController = null;
@@ -472,13 +483,29 @@
       }
       nfcBtn.disabled = false;
       nfcBtn.style.opacity = "1";
+      switchToQrBtn.classList.add("hidden");
       await stopCameraOnly();
 
       if (wasScanning) postCloseSignalOnce({ type: "SCAN_CANCELLED" });
       setTimeout(() => window.close(), 150);
     }
 
+    async function switchBackToQr() {
+      if (!isNfcRunning || scanCompleted) return;
+      switchingToQr = true;
+      isNfcRunning = false;
+      switchToQrBtn.classList.add("hidden");
+      if (nfcAbortController) {
+        try { nfcAbortController.abort(); } catch (e) {}
+        nfcAbortController = null;
+      }
+      refreshCloseButtonLabel();
+      setMsg("📷 Visszaváltás QR-beolvasásra...", "warn");
+      await startScanner();
+    }
+
     nfcBtn.addEventListener("click", startNfcScan);
+    switchToQrBtn.addEventListener("click", switchBackToQr);
     stopBtn.addEventListener("click", stopScanner);
 
     window.addEventListener("beforeunload", () => {

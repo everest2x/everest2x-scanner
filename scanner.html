@@ -89,10 +89,11 @@
       margin-top: 0;
     }
 
-    #nfcPrompt svg {
+    #nfcPrompt img {
       display: block;
       width: 112px;
       height: 66px;
+      object-fit: contain;
       margin: 0 auto;
     }
 
@@ -130,14 +131,7 @@
 
     <div id="msg" class="warn">Scanner előkészítése...</div>
     <div id="nfcPrompt" class="hidden" aria-live="polite">
-      <svg viewBox="0 0 180 100" role="img" aria-label="NFC jelölés" xmlns="http://www.w3.org/2000/svg">
-        <g fill="none" stroke="#111" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18 28 Q-2 50 18 72"/>
-          <path d="M34 16 Q8 50 34 84"/>
-          <path d="M50 7 Q18 50 50 93"/>
-        </g>
-        <text x="65" y="68" fill="#111" font-family="Arial, sans-serif" font-size="54" font-weight="800" letter-spacing="-3">NFC</text>
-      </svg>
+      <img src="nfc-logo.webp" alt="NFC" />
     </div>
 
     <div id="modeHint" class="small">

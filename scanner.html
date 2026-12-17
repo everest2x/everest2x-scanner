@@ -127,6 +127,9 @@
     let qrScanner = null;
     let isRunning = false;
     let closeSignalSent = false;
+    let isStarting = false;
+    let scanAccepted = false;
+    let startAttemptId = 0;
     let autoStartTried = false;
     let scanHintTimer = null;
 
@@ -213,7 +216,10 @@
 
     async function startScanner() {
       if (!checkOpenedFromApp()) return;
-      if (isRunning) return;
+      if (isRunning || isStarting || scanAccepted) return;
+
+      const attemptId = ++startAttemptId;
+      isStarting = true;
 
       const startBtnEl = document.getElementById("startBtn");
       const stopBtnEl = document.getElementById("stopBtn");
@@ -232,6 +238,9 @@
           try {
             await qrScanner.stop();
           } catch (e) {}
+
+          if (attemptId !== startAttemptId) return;
+
           try {
             qrScanner.clear();
           } catch (e) {}
@@ -239,6 +248,7 @@
         }
 
         const cameras = await Html5Qrcode.getCameras();
+        if (attemptId !== startAttemptId) return;
         if (!cameras || cameras.length === 0) {
           throw new Error("Nincs elérhető kamera.");
         }
@@ -249,16 +259,19 @@
 
         setMsg("📷 Kamera indítása...", "warn");
 
-        qrScanner = new Html5Qrcode("reader");
+        const currentScanner = new Html5Qrcode("reader");
+        qrScanner = currentScanner;
+  
         isRunning = true;
         refreshCloseButtonLabel();
 
-        await qrScanner.start(
-          { deviceId: { exact: cam.id } },
-          { fps: 10, qrbox: 250 },
-          async (decodedText) => {
-            if (!isRunning) return;
+        await currentScanner.start(
+              { deviceId: { exact: cam.id } },
+              { fps: 10, qrbox: 250 },
+            async (decodedText) => {
+            if (!isRunning || scanAccepted) return;
 
+            scanAccepted = true;
             isRunning = false;
             clearScanHintTimer();
             refreshCloseButtonLabel();
@@ -269,6 +282,7 @@
                 : "✅ QR beolvasva, küldés a főoldalra...",
               "ok"
             );
+            
 
             document.getElementById("stopBtn")?.classList.add("hidden");
             document.getElementById("startBtn")?.classList.add("hidden");
@@ -317,22 +331,45 @@ if (hashIndex !== -1) {
             }
 
             setTimeout(async () => {
-              try {
-                if (qrScanner) await qrScanner.stop();
-              } catch (e) {}
-              try {
-                if (qrScanner) qrScanner.clear();
-              } catch (e) {}
-              qrScanner = null;
+            try {
+              await currentScanner.stop();
+            } catch (e) {}
 
-              try {
-                window.close();
-              } catch (e) {}
-            }, 50);
+            try {
+              currentScanner.clear();
+            } catch (e) {}
+
+            if (qrScanner === currentScanner) {
+              qrScanner = null;
+            }
+
+            try {
+              window.close();
+            } catch (e) {}
+          }, 50);
           }
         );
 
+        if (attemptId !== startAttemptId) {
+          try {
+            await currentScanner.stop();
+          } catch (e) {}
+
+          try {
+            currentScanner.clear();
+          } catch (e) {}
+
+          if (qrScanner === currentScanner) {
+            qrScanner = null;
+          }
+
+          return;
+        }
+        
+        isStarting = false;
+
         setMsg("📷 Irányítsd a kamerát a QR kódra...", "warn");
+        
 
         clearScanHintTimer();
         scanHintTimer = setTimeout(() => {
@@ -344,6 +381,8 @@ if (hashIndex !== -1) {
           }
         }, 30000);
       } catch (err) {
+        if (attemptId !== startAttemptId) return;
+        isStarting = false;
         isRunning = false;
         clearScanHintTimer();
         refreshCloseButtonLabel();
@@ -379,7 +418,13 @@ if (hashIndex !== -1) {
     }
 
     async function stopScanner() {
+    // Az esetleg folyamatban lévő kameraindítás érvénytelenítése.
+    startAttemptId++;
+
+      isStarting = false;
       isRunning = false;
+      scanAccepted = true;
+
       clearScanHintTimer();
       refreshCloseButtonLabel();
 

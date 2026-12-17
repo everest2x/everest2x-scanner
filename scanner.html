@@ -111,6 +111,7 @@
   <script>
     const qs = new URLSearchParams(window.location.search);
     const isEventIdMode = qs.get("mode") === "event-id";
+    const scannerSessionId = qs.get("sid") || "";
 
     const scannerTitle = document.getElementById("scannerTitle");
     if (isEventIdMode) {
@@ -132,10 +133,16 @@
     function postToOpener(payload) {
       try {
         if (window.opener && !window.opener.closed) {
-          window.opener.postMessage(
-            Object.assign({ source: "everest2x-scanner" }, payload),
-            "*"
+          const message = Object.assign(
+            { source: "everest2x-scanner" },
+            payload
           );
+
+          if (scannerSessionId) {
+            message.sessionId = scannerSessionId;
+          }
+
+          window.opener.postMessage(message, "*");
         }
       } catch (e) {
         console.warn("postMessage hiba:", e);
